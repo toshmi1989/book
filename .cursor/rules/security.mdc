@@ -1,0 +1,13 @@
+---
+description: Security rules for Storyhero
+globs:
+  - "**/*"
+---
+
+# Security
+
+- Never log passwords, tokens, API keys, or decrypted secrets.
+- Admin integration keys: super-admin only for write; masked reads; audit every change.
+- Use server-side authorization (Nest guards + RBAC) for every admin and customer-protected route.
+- Validate all inputs (Zod/class-validator); rate-limit public auth and upload endpoints in production.
+- Child photos: minimize retention; support deletion; document no training use in product copy and ops.

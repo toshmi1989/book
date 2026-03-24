@@ -1,0 +1,13 @@
+---
+description: Monorepo architecture boundaries for Storyhero
+globs:
+  - "**/*"
+---
+
+# Architecture
+
+- Monorepo: `apps/web`, `apps/admin`, `apps/api`, `apps/worker`; shared `packages/*`.
+- Style: modular monolith with hexagonal-style ports/adapters; event-driven async work in the worker.
+- No business rules inside React components; use hooks for wiring only; call API or server actions that delegate to services.
+- Provider integrations (Stripe, Resend, S3, AI, print) live behind interfaces in the API/worker; swap implementations without changing domain flows.
+- Prisma schema at repo root `prisma/`; migrations committed; no ad-hoc schema drift.

@@ -1,0 +1,8 @@
+{
+  "extends": "@storyhero/tsconfig/base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts"]
+}

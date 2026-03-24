@@ -1,0 +1,48 @@
+{
+  "name": "@storyhero/api",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "nest build",
+    "dev": "nest start --watch",
+    "start": "node dist/main.js",
+    "start:prod": "node dist/main.js",
+    "lint": "node -e \"process.exit(0)\"",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nestjs/bullmq": "^11.0.4",
+    "@nestjs/common": "^10.4.15",
+    "@nestjs/config": "^3.3.0",
+    "@nestjs/core": "^10.4.15",
+    "@nestjs/jwt": "^10.2.0",
+    "@nestjs/passport": "^10.0.3",
+    "@nestjs/platform-fastify": "^10.4.15",
+    "@nestjs/swagger": "^7.4.2",
+    "@prisma/client": "^6.19.2",
+    "@storyhero/contracts": "workspace:*",
+    "@storyhero/types": "workspace:*",
+    "argon2": "^0.41.1",
+    "bullmq": "^5.30.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "dotenv": "^16.4.7",
+    "fastify": "^4.28.1",
+    "ioredis": "^5.4.2",
+    "passport": "^0.7.0",
+    "passport-jwt": "^4.0.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.4.9",
+    "@nestjs/schematics": "^10.2.3",
+    "@storyhero/tsconfig": "workspace:*",
+    "@types/node": "^22.10.2",
+    "@types/passport-jwt": "^4.0.1",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.1"
+  }
+}

@@ -1,0 +1,13 @@
+---
+description: Coding standards for Storyhero TypeScript monorepo
+globs:
+  - "**/*"
+---
+
+# Coding standards
+
+- TypeScript everywhere; English identifiers and comments.
+- Prefer explicit module boundaries; thin controllers, cohesive services.
+- Reuse `@storyhero/ui`, `@storyhero/types`, `@storyhero/sdk` instead of duplicating.
+- Avoid giant components and god services; extract hooks/presenters only for UI state.
+- File size: aim under ~300–400 lines per file; split when responsibilities diverge.

@@ -1,0 +1,686 @@
+// Storyhero — PostgreSQL schema (modular monolith, Prisma ORM)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Enums ---
+
+enum UserKind {
+  CUSTOMER
+  STAFF
+}
+
+enum StoryLifecycleStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum UploadSessionStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+  CANCELLED
+}
+
+enum OrderStatus {
+  DRAFT
+  PENDING_PAYMENT
+  PAID
+  IN_PRODUCTION
+  FULFILLED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  REQUIRES_ACTION
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentEventType {
+  CREATED
+  UPDATED
+  CHARGE_SUCCEEDED
+  CHARGE_FAILED
+  REFUND
+}
+
+enum PrintJobStatus {
+  PENDING
+  SUBMITTED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum PipelineStage {
+  PHOTO_QC
+  APPEARANCE_EXTRACTION
+  HERO_PREVIEW_GENERATION
+  HERO_SELECTION
+  BOOK_PREVIEW_GENERATION
+  PAYMENT_CONFIRMED
+  FINAL_RENDER
+  PDF_ASSEMBLY
+  PRINT_SUBMISSION
+  CUSTOMER_NOTIFICATION
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  DEAD_LETTER
+}
+
+enum PdfKind {
+  PREVIEW
+  FINAL
+  PRINT_READY
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+}
+
+// --- Auth / users ---
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String?
+  kind         UserKind  @default(CUSTOMER)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  refreshTokens             RefreshToken[]
+  roles                     UserRole[]
+  customerProfile           CustomerProfile?
+  assetsOwned               Asset[]                 @relation("AssetOwner")
+  uploadSessions            UploadSession[]
+  auditLogs                 AuditLog[]              @relation("AuditActor")
+  integrationSecretsUpdated IntegrationSecret[]     @relation("IntegrationSecretUpdatedBy")
+  siteSettingsUpdated       SiteSetting[]           @relation("SiteSettingUpdatedBy")
+  featureFlagsUpdated       FeatureFlag[]           @relation("FeatureFlagUpdatedBy")
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  resource    String
+  action      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+
+  @@unique([resource, action])
+  @@index([resource])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+// --- Customer ---
+
+model CustomerProfile {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName  String?
+  phone     String?
+  locale    String?   @default("en")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  children ChildProfile[]
+  orders   Order[]
+}
+
+model ChildProfile {
+  id                String          @id @default(cuid())
+  customerProfileId String
+  customerProfile   CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  displayName       String
+  dateOfBirth       DateTime?
+  ageYears          Int?
+  notes             String?         @db.Text
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  deletedAt         DateTime?
+
+  bookProjects BookProject[]
+
+  @@index([customerProfileId])
+}
+
+// --- Assets / uploads ---
+
+model Asset {
+  id               String    @id @default(cuid())
+  storageKey       String
+  bucket           String
+  mimeType         String
+  sizeBytes        Int
+  checksumSha256   String?
+  ownerUserId      String?
+  ownerUser        User?     @relation("AssetOwner", fields: [ownerUserId], references: [id])
+  uploadSessionId  String?
+  uploadSession    UploadSession? @relation(fields: [uploadSessionId], references: [id])
+  createdAt        DateTime  @default(now())
+  deletedAt        DateTime?
+
+  sceneMasters       SceneMaster[]
+  characterPreviews  CharacterPreview[]
+  renderArtifacts    RenderArtifact[]
+  pdfArtifacts       PdfArtifact[]
+
+  @@index([ownerUserId])
+  @@index([uploadSessionId])
+}
+
+model UploadSession {
+  id        String              @id @default(cuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    UploadSessionStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  assets Asset[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// --- Story system ---
+
+model StoryTheme {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  templates StoryTemplate[]
+}
+
+model StoryTemplate {
+  id               String               @id @default(cuid())
+  slug             String               @unique
+  title            String
+  description      String?              @db.Text
+  status           StoryLifecycleStatus @default(DRAFT)
+  themeId          String?
+  theme            StoryTheme?          @relation(fields: [themeId], references: [id])
+  ageMin           Int?
+  ageMax           Int?
+  basePriceCents   Int
+  currency         String               @default("USD")
+  publishedVersionId String?            @unique
+  publishedVersion StoryTemplateVersion? @relation("PublishedVersion", fields: [publishedVersionId], references: [id])
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  deletedAt        DateTime?
+
+  versions  StoryTemplateVersion[] @relation("TemplateVersions")
+  orderItems OrderItem[]
+  bookProjects BookProject[]
+}
+
+model StoryTemplateVersion {
+  id              String          @id @default(cuid())
+  storyTemplateId String
+  storyTemplate   StoryTemplate   @relation("TemplateVersions", fields: [storyTemplateId], references: [id], onDelete: Cascade)
+  version         Int
+  label           String?
+  publishedAt     DateTime?
+  createdAt       DateTime        @default(now())
+
+  pages                 StoryPageTemplate[]
+  publishedAsCurrentFor StoryTemplate?      @relation("PublishedVersion")
+
+  @@unique([storyTemplateId, version])
+  @@index([storyTemplateId])
+}
+
+model StoryPageTemplate {
+  id              String               @id @default(cuid())
+  versionId       String
+  version         StoryTemplateVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  pageIndex       Int
+  textTemplate    String               @db.Text
+  placeholders    Json?
+  sceneMasterId   String?
+  sceneMaster     SceneMaster?         @relation(fields: [sceneMasterId], references: [id])
+
+  @@unique([versionId, pageIndex])
+  @@index([sceneMasterId])
+}
+
+model SceneMaster {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  title          String
+  promptTemplate String?  @db.Text
+  maskJson       Json?
+  poseJson       Json?
+  safeZoneJson   Json?
+  assetId        String?
+  asset          Asset?   @relation(fields: [assetId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  pages StoryPageTemplate[]
+}
+
+// --- Character ---
+
+model CharacterProfile {
+  id            String      @id @default(cuid())
+  bookProjectId String      @unique
+  bookProject   BookProject @relation(fields: [bookProjectId], references: [id], onDelete: Cascade)
+  appearanceJson Json?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  previews CharacterPreview[]
+}
+
+model CharacterPreview {
+  id                 String           @id @default(cuid())
+  characterProfileId String
+  characterProfile   CharacterProfile @relation(fields: [characterProfileId], references: [id], onDelete: Cascade)
+  assetId            String
+  asset              Asset            @relation(fields: [assetId], references: [id])
+  provider           String
+  providerRef        String?
+  isSelected         Boolean          @default(false)
+  createdAt          DateTime         @default(now())
+
+  @@index([characterProfileId])
+  @@index([assetId])
+}
+
+// --- Book / render ---
+
+model BookProject {
+  id                 String         @id @default(cuid())
+  orderId            String         @unique
+  order              Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storyTemplateId    String
+  storyTemplate      StoryTemplate  @relation(fields: [storyTemplateId], references: [id])
+  childProfileId     String
+  childProfile       ChildProfile   @relation(fields: [childProfileId], references: [id])
+  currentStage       PipelineStage?
+  pipelineJobStatus  JobStatus      @default(PENDING)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  characterProfile CharacterProfile?
+  bookPreviews     BookPreview[]
+  renderJobs       RenderJob[]
+  pdfArtifacts     PdfArtifact[]
+
+  @@index([storyTemplateId])
+  @@index([childProfileId])
+}
+
+model BookPreview {
+  id            String      @id @default(cuid())
+  bookProjectId String
+  bookProject   BookProject @relation(fields: [bookProjectId], references: [id], onDelete: Cascade)
+  status        JobStatus   @default(PENDING)
+  assetId       String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([bookProjectId])
+}
+
+model RenderJob {
+  id              String         @id @default(cuid())
+  bookProjectId   String
+  bookProject     BookProject    @relation(fields: [bookProjectId], references: [id], onDelete: Cascade)
+  stage           PipelineStage
+  status          JobStatus      @default(PENDING)
+  attempt         Int            @default(0)
+  lastError       String?        @db.Text
+  idempotencyKey  String?        @unique
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  artifacts RenderArtifact[]
+
+  @@index([bookProjectId])
+  @@index([status])
+}
+
+model RenderArtifact {
+  id          String    @id @default(cuid())
+  renderJobId String
+  renderJob   RenderJob @relation(fields: [renderJobId], references: [id], onDelete: Cascade)
+  kind        String
+  assetId     String
+  asset       Asset     @relation(fields: [assetId], references: [id])
+
+  @@index([renderJobId])
+}
+
+model PdfArtifact {
+  id            String      @id @default(cuid())
+  bookProjectId String
+  bookProject   BookProject @relation(fields: [bookProjectId], references: [id], onDelete: Cascade)
+  kind          PdfKind
+  assetId       String
+  asset         Asset       @relation(fields: [assetId], references: [id])
+  createdAt     DateTime    @default(now())
+
+  @@index([bookProjectId])
+}
+
+// --- Commerce ---
+
+model Order {
+  id                  String      @id @default(cuid())
+  customerProfileId   String
+  customerProfile     CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  status              OrderStatus @default(DRAFT)
+  currency            String      @default("USD")
+  subtotalCents       Int         @default(0)
+  taxCents            Int         @default(0)
+  shippingCents       Int         @default(0)
+  totalCents          Int         @default(0)
+  pricingSnapshot     Json?
+  idempotencyKey      String?     @unique
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  deletedAt           DateTime?
+
+  items       OrderItem[]
+  payments    Payment[]
+  bookProject BookProject?
+  printJobs   PrintJob[]
+  refunds     Refund[]
+
+  @@index([customerProfileId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id              String        @id @default(cuid())
+  orderId         String
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storyTemplateId String
+  storyTemplate   StoryTemplate @relation(fields: [storyTemplateId], references: [id])
+  quantity        Int           @default(1)
+  unitPriceCents  Int
+  lineTotalCents  Int
+
+  @@index([orderId])
+}
+
+model Payment {
+  id                 String        @id @default(cuid())
+  orderId            String
+  order              Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider           String
+  providerPaymentId  String?
+  status             PaymentStatus @default(PENDING)
+  amountCents        Int
+  currency           String        @default("USD")
+  idempotencyKey     String?       @unique
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  events PaymentEvent[]
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model PaymentEvent {
+  id        String            @id @default(cuid())
+  paymentId String
+  payment   Payment           @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  type      PaymentEventType
+  payload   Json?
+  createdAt DateTime          @default(now())
+
+  @@index([paymentId])
+}
+
+model Coupon {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  percentOff    Int?
+  amountOffCents Int?
+  active        Boolean   @default(true)
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+model Refund {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amountCents Int
+  status    String   @default("REQUESTED")
+  providerRefundId String?
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+}
+
+// --- Fulfillment ---
+
+model PrintJob {
+  id               String         @id @default(cuid())
+  orderId          String
+  order            Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider         String
+  providerJobId    String?
+  status           PrintJobStatus @default(PENDING)
+  lastError        String?        @db.Text
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  shipments ShipmentTracking[]
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model ShipmentTracking {
+  id          String   @id @default(cuid())
+  printJobId  String
+  printJob    PrintJob @relation(fields: [printJobId], references: [id], onDelete: Cascade)
+  carrier     String?
+  trackingCode String?
+  status      String?
+  eta         DateTime?
+  raw         Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([printJobId])
+}
+
+// --- Platform / admin ---
+
+model IntegrationSecret {
+  id                 String   @id @default(cuid())
+  provider           String   @unique
+  encryptedPayload   String   @db.Text
+  encryptionKeyId    String?
+  lastUpdatedByUserId String?
+  lastUpdatedBy      User?    @relation("IntegrationSecretUpdatedBy", fields: [lastUpdatedByUserId], references: [id])
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  connectionTests IntegrationConnectionTest[]
+}
+
+model IntegrationConnectionTest {
+  id         String              @id @default(cuid())
+  provider   String
+  secretId   String?
+  secret     IntegrationSecret?  @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  status     String
+  message    String?             @db.Text
+  testedAt   DateTime            @default(now())
+  testedById String?
+
+  @@index([provider])
+}
+
+model SiteSetting {
+  key               String   @id
+  value             Json
+  lastUpdatedByUserId String?
+  lastUpdatedBy     User?    @relation("SiteSettingUpdatedBy", fields: [lastUpdatedByUserId], references: [id])
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+}
+
+model FeatureFlag {
+  key               String   @id
+  enabled           Boolean  @default(false)
+  rules             Json?
+  lastUpdatedByUserId String?
+  lastUpdatedBy     User?    @relation("FeatureFlagUpdatedBy", fields: [lastUpdatedByUserId], references: [id])
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorUserId  String?
+  actor        User?    @relation("AuditActor", fields: [actorUserId], references: [id])
+  action       String
+  resource     String
+  resourceId   String?
+  metadata     Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([actorUserId])
+  @@index([resource, resourceId])
+  @@index([createdAt])
+}
+
+model WebhookEvent {
+  id          String                   @id @default(cuid())
+  provider    String
+  externalId  String
+  payload     Json
+  status      WebhookProcessingStatus  @default(RECEIVED)
+  processedAt DateTime?
+  error       String?                  @db.Text
+  createdAt   DateTime                 @default(now())
+
+  @@unique([provider, externalId])
+  @@index([status])
+}
+
+model NotificationLog {
+  id        String              @id @default(cuid())
+  channel   NotificationChannel
+  to        String
+  template  String?
+  status    NotificationStatus  @default(PENDING)
+  metadata  Json?
+  error     String?             @db.Text
+  sentAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  @@index([status])
+}
+
+model JobExecutionLog {
+  id         String   @id @default(cuid())
+  queue      String
+  jobName    String
+  bullJobId  String?
+  status     JobStatus
+  error      String?  @db.Text
+  durationMs Int?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([queue])
+  @@index([status])
+}

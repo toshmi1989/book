@@ -1,0 +1,12 @@
+---
+description: Product rules — personalized children’s books
+globs:
+  - "**/*"
+---
+
+# Product
+
+- Stories are **template-based** with versioned `StoryTemplate` / pages — not one-off LLM-generated plots.
+- AI is for hero imagery, light text personalization, previews, and production assists — not full story invention.
+- Hero is **full-body**, premium illustrated style; resemblance is artistic, not biometric.
+- Pipeline stages are explicit and persisted; failures surface in admin with retry/resume.
